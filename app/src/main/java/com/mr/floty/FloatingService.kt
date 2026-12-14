@@ -1,13 +1,14 @@
 package com.mr.floty
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
@@ -19,10 +20,13 @@ import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.ValueCallback
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 
 class FloatingService : Service() {
@@ -30,7 +34,7 @@ class FloatingService : Service() {
     private lateinit var windowManager: WindowManager
     private lateinit var rootLayout: LinearLayout
     private lateinit var contentLayout: LinearLayout
-    private lateinit var bubbleBtn: TextView
+    private lateinit var bubbleBtn: ImageView
     private lateinit var webView: WebView
     private lateinit var urlInput: EditText
     private lateinit var params: WindowManager.LayoutParams
@@ -78,17 +82,23 @@ class FloatingService : Service() {
             }
         }
 
-        bubbleBtn = TextView(this).apply {
-            text = "F"
-            textSize = 18f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+        bubbleBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_browser)
+            setColorFilter(Color.WHITE)
+            contentDescription = "Abrir Floty"
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            val iconPadding = (12 * density).toInt()
+            setPadding(iconPadding, iconPadding, iconPadding, iconPadding)
             visibility = View.GONE
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#D97706"))
                 setStroke((2 * density).toInt(), Color.WHITE)
             }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
         }
 
         contentLayout = LinearLayout(this).apply {
@@ -159,7 +169,29 @@ class FloatingService : Service() {
                     url?.let { urlInput.setText(it) }
                 }
             }
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    if (filePathCallback == null || fileChooserParams == null) return false
+
+                    if (!FileChooserBridge.open(
+                            this@FloatingService,
+                            filePathCallback,
+                            fileChooserParams.createIntent()
+                        )
+                    ) {
+                        Toast.makeText(
+                            this@FloatingService,
+                            "No se pudo abrir el selector de archivos",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    return true
+                }
+            }
             loadUrl("https://google.com")
         }
 

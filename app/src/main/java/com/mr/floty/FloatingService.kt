@@ -180,7 +180,7 @@ class FloatingService : Service() {
                     if (!FileChooserBridge.open(
                             this@FloatingService,
                             filePathCallback,
-                            fileChooserParams.createIntent()
+                            FileChooserBridge.createChooserIntent(fileChooserParams)
                         )
                     ) {
                         Toast.makeText(
@@ -345,6 +345,7 @@ class FloatingService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        FileChooserBridge.releasePersistedPermissions(this)
         if (::rootLayout.isInitialized) {
             windowManager.removeView(rootLayout)
         }

@@ -35,6 +35,13 @@ import androidx.core.app.NotificationCompat
 
 class FloatingService : Service() {
 
+    companion object {
+        private const val DESKTOP_USER_AGENT =
+            "Mozilla/5.0 (X11; Linux x86_64) " +
+                "AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/131.0.0.0 Safari/537.36"
+    }
+
     private lateinit var windowManager: WindowManager
     private lateinit var rootLayout: LinearLayout
     private lateinit var contentLayout: LinearLayout
@@ -42,16 +49,19 @@ class FloatingService : Service() {
     private lateinit var webView: WebView
     private lateinit var urlInput: EditText
     private lateinit var interactionButton: Button
+    private lateinit var desktopButton: Button
     private lateinit var params: WindowManager.LayoutParams
     private var isMinimized = false
     private var isInteractive = true
     private var isMaximized = false
+    private var isDesktopMode = false
     private var savedWidth = 750
     private var savedHeight = 1050
     private var previousWidth = 0
     private var previousHeight = 0
     private var previousX = 0
     private var previousY = 0
+    private lateinit var mobileUserAgent: String
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -154,6 +164,11 @@ class FloatingService : Service() {
             minimumWidth = (36 * density).toInt()
         }
         val btnMaximize = createTopButton("□") { toggleMaximize() }
+        desktopButton = createTopButton("PC") { toggleDesktopMode() }.apply {
+            contentDescription = "Vista de computadora"
+            minWidth = (44 * density).toInt()
+            minimumWidth = (44 * density).toInt()
+        }
         val btnMin = createTopButton("—") { toggleMinimize((48 * density).toInt()) }
         val btnClose = createTopButton("✕") { stopSelf() }
 
@@ -162,6 +177,7 @@ class FloatingService : Service() {
         topBar.addView(btnBack)
         topBar.addView(interactionButton)
         topBar.addView(btnMaximize)
+        topBar.addView(desktopButton)
         topBar.addView(btnMin)
         topBar.addView(btnClose)
         webView = WebView(this).apply {
@@ -187,8 +203,14 @@ class FloatingService : Service() {
                 setSupportZoom(true)
                 builtInZoomControls = true
                 displayZoomControls = false
-                userAgentString = userAgentString.replace("; wv", "")
+                userAgentString = userAgentString
+                    .replace("; wv", "")
+                    .replace(
+                        Regex(" Version/[^ ]+"),
+                        ""
+                    )
             }
+            mobileUserAgent = settings.userAgentString
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webViewClient = object : WebViewClient() {
@@ -297,6 +319,23 @@ class FloatingService : Service() {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
         }
         windowManager.updateViewLayout(rootLayout, params)
+    }
+
+    private fun toggleDesktopMode() {
+        isDesktopMode = !isDesktopMode
+        webView.settings.userAgentString =
+            if (isDesktopMode) DESKTOP_USER_AGENT else mobileUserAgent
+        desktopButton.text = if (isDesktopMode) "MÓVIL" else "PC"
+        desktopButton.contentDescription =
+            if (isDesktopMode) "Vista móvil" else "Vista de computadora"
+        webView.settings.useWideViewPort = true
+        webView.settings.loadWithOverviewMode = isDesktopMode
+        webView.reload()
+        Toast.makeText(
+            this,
+            if (isDesktopMode) "Vista de computadora activada" else "Vista móvil activada",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun toggleMaximize() {

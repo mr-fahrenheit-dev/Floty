@@ -1,11 +1,12 @@
 package com.mr.floty
 
 import android.annotation.SuppressLint
-import android.content.Intent
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Intent
 import android.graphics.Color
+import android.graphics.Point
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -16,11 +17,14 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.ValueCallback
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.webkit.ValueCallback
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
@@ -37,10 +41,17 @@ class FloatingService : Service() {
     private lateinit var bubbleBtn: ImageView
     private lateinit var webView: WebView
     private lateinit var urlInput: EditText
+    private lateinit var interactionButton: Button
     private lateinit var params: WindowManager.LayoutParams
     private var isMinimized = false
+    private var isInteractive = true
+    private var isMaximized = false
     private var savedWidth = 750
     private var savedHeight = 1050
+    private var previousWidth = 0
+    private var previousHeight = 0
+    private var previousX = 0
+    private var previousY = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -137,15 +148,26 @@ class FloatingService : Service() {
         }
 
         val btnBack = createTopButton("◀") { if (webView.canGoBack()) webView.goBack() }
+        interactionButton = createTopButton("●") { toggleInteractionMode() }.apply {
+            contentDescription = "Modo interactivo"
+            minWidth = (36 * density).toInt()
+            minimumWidth = (36 * density).toInt()
+        }
+        val btnMaximize = createTopButton("□") { toggleMaximize() }
         val btnMin = createTopButton("—") { toggleMinimize((48 * density).toInt()) }
         val btnClose = createTopButton("✕") { stopSelf() }
 
         topBar.addView(dragHandle)
         topBar.addView(urlInput)
         topBar.addView(btnBack)
+        topBar.addView(interactionButton)
+        topBar.addView(btnMaximize)
         topBar.addView(btnMin)
         topBar.addView(btnClose)
         webView = WebView(this).apply {
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            isFocusable = true
+            isFocusableInTouchMode = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
@@ -155,16 +177,26 @@ class FloatingService : Service() {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 databaseEnabled = true
+                allowFileAccess = true
+                allowContentAccess = true
+                mediaPlaybackRequiresUserGesture = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 useWideViewPort = true
                 loadWithOverviewMode = true
+                cacheMode = WebSettings.LOAD_DEFAULT
                 setSupportZoom(true)
                 builtInZoomControls = true
                 displayZoomControls = false
-                userAgentString = settings.userAgentString.replace("; wv", "")
+                userAgentString = userAgentString.replace("; wv", "")
             }
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean = false
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     url?.let { urlInput.setText(it) }
                 }
@@ -238,11 +270,60 @@ class FloatingService : Service() {
             setTextColor(Color.WHITE)
             textSize = 12f
             setBackgroundColor(Color.TRANSPARENT)
-            setPadding(14, 0, 14, 0)
+            setPadding(8, 0, 8, 0)
             minWidth = 0
             minimumWidth = 0
             setOnClickListener { onClick() }
         }
+    }
+
+    private fun toggleInteractionMode() {
+        isInteractive = !isInteractive
+        interactionButton.text = if (isInteractive) "●" else "○"
+        interactionButton.contentDescription =
+            if (isInteractive) "Modo interactivo" else "Modo solo ver"
+        if (!isInteractive) {
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                .hideSoftInputFromWindow(webView.windowToken, 0)
+        }
+        updateWindowFlags()
+    }
+
+    private fun updateWindowFlags() {
+        params.flags = if (isInteractive) {
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        } else {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        }
+        windowManager.updateViewLayout(rootLayout, params)
+    }
+
+    private fun toggleMaximize() {
+        if (isMinimized) return
+        if (isMaximized) {
+            params.width = previousWidth
+            params.height = previousHeight
+            params.x = previousX
+            params.y = previousY
+            isMaximized = false
+        } else {
+            previousWidth = params.width
+            previousHeight = params.height
+            previousX = params.x
+            previousY = params.y
+            val screenSize = Point()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealSize(screenSize)
+            params.width = screenSize.x
+            params.height = screenSize.y
+            params.x = 0
+            params.y = 0
+            isMaximized = true
+        }
+        savedWidth = params.width
+        savedHeight = params.height
+        windowManager.updateViewLayout(rootLayout, params)
     }
 
     private fun toggleMinimize(bubbleSize: Int) {
@@ -260,7 +341,12 @@ class FloatingService : Service() {
             contentLayout.visibility = View.VISIBLE
             params.width = savedWidth
             params.height = savedHeight
-            params.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            params.flags = if (isInteractive) {
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            } else {
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            }
         }
         windowManager.updateViewLayout(rootLayout, params)
     }
@@ -304,6 +390,7 @@ class FloatingService : Service() {
         var initialH = 0
         var initialTouchX = 0f
         var initialTouchY = 0f
+        val density = resources.displayMetrics.density
 
         view.setOnTouchListener { _, event ->
             when (event.action) {
@@ -315,8 +402,13 @@ class FloatingService : Service() {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.width = maxOf(450, initialW + (event.rawX - initialTouchX).toInt())
-                    params.height = maxOf(500, initialH + (event.rawY - initialTouchY).toInt())
+                    val screenSize = Point()
+                    @Suppress("DEPRECATION")
+                    windowManager.defaultDisplay.getRealSize(screenSize)
+                    params.width = (initialW + (event.rawX - initialTouchX).toInt())
+                        .coerceIn((240 * density).toInt(), screenSize.x)
+                    params.height = (initialH + (event.rawY - initialTouchY).toInt())
+                        .coerceIn((200 * density).toInt(), screenSize.y)
                     windowManager.updateViewLayout(rootLayout, params)
                     true
                 }
